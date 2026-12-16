@@ -10,8 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@clerk/react": "^6.22.2",
     "@tailwindcss/vite": "^4.3.5",
     "3dmol": "^3.0.0",
+    "dotenv": "^18.0.10",
     "lucide-react": "^1.84.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
