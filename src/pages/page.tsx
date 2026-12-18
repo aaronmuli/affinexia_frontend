@@ -1,5 +1,7 @@
 "use client";
 
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useState, useEffect, useRef, useCallback, type FormEvent } from "react";
 import DockingViewer from "../components/DockingViewer";
 import {
@@ -269,7 +271,7 @@ export default function AffinexiaDashboard() {
       <div className="max-w-7xl mx-auto space-y-6">
         <header className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-cyan-400">AFFINEXIA</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-cyan">AFFINEXIA</h1>
             <p className="text-sm text-slate-400">
               Automated Structure Based Drug Discovery &amp; Target Profiling
             </p>
@@ -347,9 +349,9 @@ export default function AffinexiaDashboard() {
         )}
 
         {jobData && jobData.status !== "completed" && (
-          <div className="bg-slate-900 p-5 rounded-xl border border-slate-800 space-y-3">
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-2 font-medium text-cyan-400">
+          <div className="text-left bg-slate-900 p-5 rounded-xl border border-slate-800 space-y-3">
+            <div className="flex items-start justify-between text-sm">
+              <span className="flex items-start gap-2 font-medium text-emerald-400">
                 {jobData.status === "failed" ? (
                   <AlertCircle className="w-4 h-4 text-red-400" />
                 ) : (
@@ -378,17 +380,17 @@ export default function AffinexiaDashboard() {
           <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 space-y-4">
-                <div className="bg-slate-900 p-4 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                <div className="text-left bg-slate-900 p-4 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                      <h2 className="font-semibold text-lg">
+                      <h2 className="font-semibold text-lg text-emerald-400">
                         {result.protein} ({result.pdb_id}) × {result.ligand}
                       </h2>
                     </div>
                     <p className="text-xs text-slate-400 mt-1">{result.selection_reason}</p>
                   </div>
-                  <div className="text-right">
+                  <div className="text-left">
                     <div className="text-xs text-slate-400">Best Affinity</div>
                     <div className="text-2xl font-bold text-emerald-400">
                       {docking.docking_score} kcal/mol
@@ -516,13 +518,46 @@ export default function AffinexiaDashboard() {
             </div>
 
             {docking.report && (
-              <section className="bg-slate-900 p-5 rounded-xl border border-slate-800 space-y-2">
-                <h3 className="text-sm font-semibold flex items-center gap-2 text-cyan-400">
+              <section className="bg-slate-900 p-5 rounded-xl border border-slate-800 space-y-3">
+                <h3 className="text-sm font-semibold flex items-start gap-2 text-cyan-400">
                   <FileText className="w-4 h-4" /> Docking Analysis Report
                 </h3>
-                <pre className="whitespace-pre-wrap text-xs text-slate-300 font-sans leading-relaxed bg-slate-950 p-4 rounded-lg border border-slate-800">
-                  {docking.report}
-                </pre>
+                <div className="text-left bg-slate-950 p-5 rounded-lg border border-slate-800 text-sm text-slate-300 leading-relaxed space-y-3">
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{
+                      h3: ({ children }) => (
+                        <h3 className="text-base font-semibold text-cyan-300 mt-5 mb-2 first:mt-0">
+                          {children}
+                        </h3>
+                      ),
+                      p: ({ children }) => (
+                        <p className="text-slate-300 leading-relaxed my-2">{children}</p>
+                      ),
+                      ul: ({ children }) => (
+                        <ul className="list-disc pl-5 space-y-1.5 my-2 text-slate-300">
+                          {children}
+                        </ul>
+                      ),
+                      ol: ({ children }) => (
+                        <ol className="list-decimal pl-5 space-y-1.5 my-2 text-slate-300">
+                          {children}
+                        </ol>
+                      ),
+                      strong: ({ children }) => (
+                        <strong className="font-semibold text-slate-100">{children}</strong>
+                      ),
+                      code: ({ children }) => (
+                        <code className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 text-xs font-mono">
+                          {children}
+                        </code>
+                      ),
+                      hr: () => <hr className="border-slate-800 my-4" />,
+                    }}
+                  >
+                    {docking.report}
+                  </ReactMarkdown>
+                </div>
               </section>
             )}
           </div>
