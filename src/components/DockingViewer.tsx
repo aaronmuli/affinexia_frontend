@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { Camera, Eye, Box, Tag, RotateCcw, RefreshCw } from "lucide-react";
-
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Camera, Eye, Box, Tag, RotateCcw, RefreshCw, Sparkles } from "lucide-react";
 
 interface HBond {
   residue: string;
@@ -12,59 +11,85 @@ interface HBond {
 }
 
 interface DockingViewerProps {
-  receptorData: string;          // Cleaned receptor PDB string (protein + cofactors)
-  ligandPosePdbqt: string;       // Selected mode's pose_pdbqt string
-  hydrogenBonds: HBond[];        // Active mode's H-bonds
-  pocketResidues: string[];      // Active mode's contacting residues e.g. ["GLY143 (A)", "GLU166 (A)"]
-  gridBoxCenter?: number[];      // [center_x, center_y, center_z]
-  gridBoxSize?: number[];        // [size_x, size_y, size_z]
+  receptorData: string;            // Receptor PDB string from Cloudflare R2
+  posesPdbqt?: string;             // Multi-model output_poses.pdbqt string
+  ligandPosePdbqt?: string;        // Optional single-mode fallback
+  selectedMode?: number;           // 1-indexed Vina mode (defaults to 1)
+  hydrogenBonds: HBond[];          // Active mode's H-bonds
+  pocketResidues: string[];        // e.g. ["GLY143 (A)", "GLU166 (A)"]
+  gridBoxCenter?: number[];        // [center_x, center_y, center_z]
+  gridBoxSize?: number[];          // [size_x, size_y, size_z]
+}
+
+function extractModePdbqt(multiModelText: string, modeNumber: number): string {
+  const trimmed = multiModelText.trim();
+  if (!trimmed) return "";
+
+  const modelRegex = /MODEL\s+(\d+)([\s\S]*?)ENDMDL/g;
+  const models = new Map<number, string>();
+  let match: RegExpExecArray | null;
+
+  while ((match = modelRegex.exec(trimmed)) !== null) {
+    models.set(parseInt(match[1], 10), match[2].trim());
+  }
+
+  if (models.size === 0) return trimmed;
+  return models.get(modeNumber) ?? models.get(1) ?? Array.from(models.values())[0];
 }
 
 export default function DockingViewer({
   receptorData,
+  posesPdbqt,
   ligandPosePdbqt,
+  selectedMode = 1,
   hydrogenBonds,
   pocketResidues,
   gridBoxCenter,
   gridBoxSize,
 }: DockingViewerProps) {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const viewerRef = useRef<any>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<any>(null);
 
-    const isRotatingRef = useRef<boolean>(true);
-    const isHoveredRef = useRef<boolean>(false);
-    const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const animFrameRef = useRef<number | null>(null);
+  const isRotatingRef = useRef<boolean>(true);
+  const isHoveredRef = useRef<boolean>(false);
+  const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animFrameRef = useRef<number | null>(null);
 
-    const [autoRotateEnabled, setAutoRotateEnabled] = useState(true);
-
-    useEffect(() => {
-        isRotatingRef.current = autoRotateEnabled && !isHoveredRef.current;
-    }, [autoRotateEnabled]);
-
-    function handleMouseEnter() {
-        isHoveredRef.current = true;
-        isRotatingRef.current = false;
-        if (resumeTimerRef.current) {
-        clearTimeout(resumeTimerRef.current);
-        resumeTimerRef.current = null;
-        }
-    }
-
-    function handleMouseLeave() {
-        isHoveredRef.current = false;
-        if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
-        resumeTimerRef.current = setTimeout(() => {
-        if (!isHoveredRef.current && autoRotateEnabled) {
-            isRotatingRef.current = true;
-        }
-        }, 5000);
-    }
-
-  // Interactive viewer toggles for medicinal chemists
+  const [autoRotateEnabled, setAutoRotateEnabled] = useState(true);
   const [showSurface, setShowSurface] = useState(false);
   const [showLabels, setShowLabels] = useState(true);
   const [showGridBox, setShowGridBox] = useState(false);
+  const [showHbonds, setShowHbonds] = useState(true);
+
+  const activePosePdbqt = useMemo(() => {
+    if (posesPdbqt) {
+      return extractModePdbqt(posesPdbqt, selectedMode);
+    }
+    return ligandPosePdbqt ?? "";
+  }, [posesPdbqt, ligandPosePdbqt, selectedMode]);
+
+  useEffect(() => {
+    isRotatingRef.current = autoRotateEnabled && !isHoveredRef.current;
+  }, [autoRotateEnabled]);
+
+  function handleMouseEnter() {
+    isHoveredRef.current = true;
+    isRotatingRef.current = false;
+    if (resumeTimerRef.current) {
+      clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  }
+
+  function handleMouseLeave() {
+    isHoveredRef.current = false;
+    if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+    resumeTimerRef.current = setTimeout(() => {
+      if (!isHoveredRef.current && autoRotateEnabled) {
+        isRotatingRef.current = true;
+      }
+    }, 5000);
+  }
 
   // Parse residue numbers & chains from strings like "GLU166 (A)"
   const parseResidues = (resStrings: string[]) => {
@@ -84,12 +109,11 @@ export default function DockingViewer({
     let isMounted = true;
 
     async function renderScene() {
-      if (!containerRef.current || !receptorData || !ligandPosePdbqt) return;
+      if (!containerRef.current || !receptorData || !activePosePdbqt) return;
 
       const $3Dmol = await import("3dmol");
       if (!isMounted || !containerRef.current) return;
 
-      // Clear previous WebGL canvas cleanly
       containerRef.current.innerHTML = "";
       const viewer = $3Dmol.createViewer(containerRef.current, {
         backgroundColor: "#090d16",
@@ -97,14 +121,11 @@ export default function DockingViewer({
       });
       viewerRef.current = viewer;
 
-      // 1. Load Receptor Model (Model 0)
+      // 1. Receptor Model (Model 0)
       viewer.addModel(receptorData, "pdb");
-      viewer.setStyle(
-        { model: 0 },
-        { cartoon: { color: "#45648f", opacity: 0.82 } }
-      );
+      viewer.setStyle({ model: 0 }, { cartoon: { color: "#45648f", opacity: 0.82 } });
 
-      // Style cofactors (HEM, ZN, FE, MG, CA) as distinct sticks/spheres
+      // Cofactors / metals
       viewer.setStyle(
         { model: 0, hetflag: true },
         {
@@ -113,7 +134,7 @@ export default function DockingViewer({
         }
       );
 
-      // 2. Highlight Binding-Pocket Residues as Sticks
+      // 2. Pocket Residues
       const parsedPocket = parseResidues(pocketResidues);
       const uniqueResiNums = Array.from(new Set(parsedPocket.map((r) => r.resi)));
 
@@ -124,48 +145,89 @@ export default function DockingViewer({
         );
       }
 
-      // 3. Optional Translucent Binding-Pocket Surface
+      // 3. Optional Binding-Pocket Surface
       if (showSurface && uniqueResiNums.length > 0) {
         viewer.addSurface(
           $3Dmol.SurfaceType.VDW,
-          { opacity: 0.50, color: "#4523bd" },
+          { opacity: 0.5, color: "#4523bd" },
           { model: 0, resi: uniqueResiNums }
         );
       }
 
-      // 4. Add Residue Labels for Hydrogen-Bonding Residues
-      if (showLabels && hydrogenBonds.length > 0) {
+      // 4. Docked Ligand Pose (Model 1)
+      viewer.addModel(activePosePdbqt, "pdbqt");
+      viewer.setStyle({ model: 1 }, { stick: { colorscheme: "cyanCarbon", radius: 0.28 } });
+
+      // 5. H-Bond Labels & Dashed Connectors
+      if (hydrogenBonds.length > 0) {
+        const ligandAtoms = viewer.selectedAtoms({ model: 1 }) ?? [];
         const hbondResidues = parseResidues(
           Array.from(new Set(hydrogenBonds.map((hb) => hb.residue)))
         );
 
-        hbondResidues.forEach((res) => {
-          const sel: any = { model: 0, resi: res.resi, atom: "CA" };
-          if (res.chain) sel.chain = res.chain;
+        if (showLabels) {
+          hbondResidues.forEach((res) => {
+            const sel: any = { model: 0, resi: res.resi, atom: "CA" };
+            if (res.chain) sel.chain = res.chain;
 
-          const atoms = viewer.selectedAtoms(sel);
-          if (atoms && atoms.length > 0) {
-            viewer.addLabel(res.label, {
-              position: { x: atoms[0].x as number, y: atoms[0].y as number, z: atoms[0].z as number },
-              backgroundColor: "rgba(15, 23, 42, 0.85)",
-              borderColor: "#06b6d4",
-              borderThickness: 1,
-              fontColor: "#e2e8f0",
-              fontSize: 11,
-              inFront: true,
+            const atoms = viewer.selectedAtoms(sel);
+            if (atoms && atoms.length > 0) {
+              viewer.addLabel(res.label, {
+                position: { x: atoms[0].x as number, y: atoms[0].y as number, z: atoms[0].z as number },
+                backgroundColor: "rgba(15, 23, 42, 0.85)",
+                borderColor: "#06b6d4",
+                borderThickness: 1,
+                fontColor: "#e2e8f0",
+                fontSize: 11,
+                inFront: true,
+              });
+            }
+          });
+        }
+
+        if (showHbonds && ligandAtoms.length > 0) {
+          hydrogenBonds.forEach((hb) => {
+            const parsed = parseResidues([hb.residue])[0];
+            if (!parsed) return;
+
+            const recSel: any = { model: 0, resi: parsed.resi };
+            if (parsed.chain) recSel.chain = parsed.chain;
+            if (hb.receptor_atom && hb.receptor_atom !== "-") {
+              recSel.atom = hb.receptor_atom;
+            }
+
+            const recAtoms = viewer.selectedAtoms(recSel);
+            if (!recAtoms || recAtoms.length === 0) return;
+
+            const recAtom = recAtoms[0];
+            const ligAtom =
+              ligandAtoms.find((a: any) =>
+                hb.ligand_atom && hb.ligand_atom !== "-"
+                  ? String(a.elem || a.atom || "").toUpperCase().startsWith(hb.ligand_atom[0].toUpperCase())
+                  : true
+              ) ?? ligandAtoms[0];
+
+            const hasCoords = (
+              atom: any
+            ): atom is { x: number; y: number; z: number } =>
+              typeof atom?.x === "number" &&
+              typeof atom?.y === "number" &&
+              typeof atom?.z === "number";
+
+            if (!hasCoords(recAtom) || !hasCoords(ligAtom)) return;
+
+            viewer.addCylinder({
+              start: { x: recAtom.x, y: recAtom.y, z: recAtom.z },
+              end: { x: ligAtom.x, y: ligAtom.y, z: ligAtom.z },
+              radius: 0.06,
+              dashed: true,
+              color: "#22d3ee",
             });
-          }
-        });
+          });
+        }
       }
 
-      // 5. Load Docked Ligand Pose (Model 1)
-      viewer.addModel(ligandPosePdbqt, "pdbqt");
-      viewer.setStyle(
-        { model: 1 },
-        { stick: { colorscheme: "cyanCarbon", radius: 0.28 } }
-      );
-
-      // 6. Optional Docking Grid Box Wireframe
+      // 6. Optional Grid Box
       if (showGridBox && gridBoxCenter && gridBoxSize && gridBoxCenter.length === 3) {
         viewer.addBox({
           center: { x: gridBoxCenter[0], y: gridBoxCenter[1], z: gridBoxCenter[2] },
@@ -175,35 +237,36 @@ export default function DockingViewer({
         });
       }
 
-      // Smoothly focus camera on the docked ligand
       viewer.zoomTo({ model: 1 }, 200);
       viewer.render();
 
       const animateRotation = () => {
         if (!isMounted) return;
         if (isRotatingRef.current && viewerRef.current) {
-            viewerRef.current.rotate(0.12, "y");
-            viewerRef.current.rotate(0.06, "x");
-            viewerRef.current.rotate(0.04, "z");
-            viewerRef.current.render();
+          viewerRef.current.rotate(0.12, "y");
+          viewerRef.current.rotate(0.06, "x");
+          viewerRef.current.rotate(0.04, "z");
+          viewerRef.current.render();
         }
-            animFrameRef.current = requestAnimationFrame(animateRotation);
-        };
         animFrameRef.current = requestAnimationFrame(animateRotation);
+      };
+      animFrameRef.current = requestAnimationFrame(animateRotation);
     }
 
-    renderScene();
+    void renderScene();
 
     return () => {
       isMounted = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
-      if (viewerRef.current) viewerRef.current.clear();
+      if (viewerRef.current) {
+        viewerRef.current.clear();
+        viewerRef.current = null;
+      }
     };
-
   }, [
     receptorData,
-    ligandPosePdbqt,
+    activePosePdbqt,
     hydrogenBonds,
     pocketResidues,
     gridBoxCenter,
@@ -211,6 +274,7 @@ export default function DockingViewer({
     showSurface,
     showLabels,
     showGridBox,
+    showHbonds,
   ]);
 
   function handleResetCamera() {
@@ -225,15 +289,17 @@ export default function DockingViewer({
     const pngDataUri = viewerRef.current.pngURI();
     const link = document.createElement("a");
     link.href = pngDataUri;
-    link.download = "affinexia_docked_pose.png";
+    link.download = `affinexia_mode_${selectedMode}_pose.png`;
     link.click();
   }
 
+  const hasStructures = Boolean(receptorData && activePosePdbqt);
+
   return (
-    <div 
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        className="relative w-full h-[560px] rounded-xl overflow-hidden border border-slate-800 bg-[#090d16] shadow-2xl"
+    <div
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className="relative w-full h-[560px] rounded-xl overflow-hidden border border-slate-800 bg-[#090d16] shadow-2xl"
     >
       {/* Top-Right Interactive Toolbar */}
       <div className="absolute top-3 right-3 z-10 flex flex-wrap items-center gap-1.5 bg-slate-900/90 backdrop-blur-md p-1.5 rounded-lg border border-slate-700/80 shadow-lg">
@@ -248,6 +314,19 @@ export default function DockingViewer({
           title="Toggle H-Bond Residue Labels"
         >
           <Tag className="w-3.5 h-3.5" /> Labels
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowHbonds((prev) => !prev)}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition ${
+            showHbonds
+              ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+          title="Toggle H-Bond Connectors"
+        >
+          <Sparkles className="w-3.5 h-3.5" /> H-Bonds
         </button>
 
         <button
@@ -275,7 +354,7 @@ export default function DockingViewer({
         >
           <Box className="w-3.5 h-3.5" /> Grid Box
         </button>
-        
+
         <button
           type="button"
           onClick={() => setAutoRotateEnabled((prev) => !prev)}
@@ -286,7 +365,10 @@ export default function DockingViewer({
           }`}
           title="Toggle Auto-Rotation"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${autoRotateEnabled ? "animate-spin" : ""}`} style={{ animationDuration: "8s" }} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${autoRotateEnabled ? "animate-spin" : ""}`}
+            style={{ animationDuration: "8s" }}
+          />
           Spin
         </button>
 
@@ -311,13 +393,24 @@ export default function DockingViewer({
         </button>
       </div>
 
-      {/* 3Dmol WebGL Canvas */}
-      <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+      {/* 3Dmol WebGL Canvas or Empty State */}
+      {hasStructures ? (
+        <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+      ) : (
+        <div className="w-full h-full flex flex-col items-center justify-center text-center px-6 text-slate-400 text-sm gap-2">
+          <div className="font-medium text-slate-200">3D Structures Not Loaded Yet</div>
+          <p className="max-w-md text-xs text-slate-400">
+            Waiting for the receptor PDB and multi-model pose PDBQT files from Cloudflare R2 to render Mode{" "}
+            {selectedMode}.
+          </p>
+        </div>
+      )}
 
       {/* Bottom Color Legend */}
       <div className="absolute bottom-3 left-3 z-10 flex items-center gap-3 bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-lg text-xs text-slate-300 border border-slate-800">
         <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block" /> Docked Ligand
+          <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block" /> Docked Ligand (Mode{" "}
+          {selectedMode})
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block" /> Cofactors / Metals
