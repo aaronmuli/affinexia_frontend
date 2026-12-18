@@ -125,7 +125,7 @@ export default function AffinexiaDashboard() {
 
   const fetchedRunKeyRef = useRef<string | null>(null);
 
-  const fetchStructureAssets = useCallback(async (resPayload: PipelineResult) => {
+  const fetchStructureAssets = useCallback(async (resPayload: PipelineResult, job_id: string | null) => {
     const receptorUrl = resPayload.protein_file_path || resPayload.receptor_pdbqt;
     const poseUrl = resPayload.docking_result?.pose_file;
     const runKey = `${resPayload.docking_result?.run_id ?? ""}:${receptorUrl ?? ""}:${poseUrl ?? ""}`;
@@ -139,13 +139,13 @@ export default function AffinexiaDashboard() {
     try {
       const [receptorText, poseText] = await Promise.all([
         receptorUrl
-          ? fetch(`${API_BASE}/${jobId}/assets/receptor`).then((r) => {
+          ? fetch(`${API_BASE}/${job_id}/assets/receptor`).then((r) => {
               if (!r.ok) throw new Error(`Receptor download failed (${r.status})`);
               return r.text();
             })
           : Promise.resolve(""),
         poseUrl
-          ? fetch(`${API_BASE}/${jobId}/assets/poses`).then((r) => {
+          ? fetch(`${API_BASE}/${job_id}/assets/poses`).then((r) => {
               if (!r.ok) throw new Error(`Pose download failed (${r.status})`);
               return r.text();
             })
@@ -207,7 +207,7 @@ export default function AffinexiaDashboard() {
 
         if (data.status === "completed") {
           if (data.result) {
-            void fetchStructureAssets(data.result);
+            void fetchStructureAssets(data.result, jobId);
           }
           return;
         }
@@ -408,7 +408,7 @@ export default function AffinexiaDashboard() {
                     <span>{assetsError} (likely R2 bucket CORS if fetched directly in browser)</span>
                     <button
                       type="button"
-                      onClick={() => void fetchStructureAssets(result)}
+                      onClick={() => void fetchStructureAssets(result, jobId)}
                       className="underline font-medium shrink-0"
                     >
                       Retry
