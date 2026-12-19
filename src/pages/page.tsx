@@ -1,5 +1,6 @@
 "use client";
 
+import { UserButton } from '@clerk/react';
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useState, useEffect, useRef, useCallback, type FormEvent } from "react";
@@ -270,11 +271,14 @@ export default function AffinexiaDashboard() {
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
         <header className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-cyan">AFFINEXIA</h1>
-            <p className="text-sm text-slate-400">
-              Automated Structure Based Drug Discovery &amp; Target Profiling
-            </p>
+          <div className='flex justify-between'>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-cyan">AFFINEXIA</h1>
+              <p className="text-sm text-slate-400">
+                Automated Structure Based Drug Discovery &amp; Target Profiling
+              </p>
+            </div>
+            <UserButton />
           </div>
           <div className="flex items-center gap-2">
             {docking?.pose_file && (
